@@ -41,6 +41,27 @@ curl localhost:8080/v1/chat/completions \
    }'
 ```
 
+### Authentication (optional)
+
+If you want to protect the server, start it with an API key:
+
+```shell
+mlx_lm.server --model <path_or_repo> --api-key YOUR_SECRET_KEY
+```
+
+All requests must then include a bearer token header:
+
+```shell
+curl localhost:8080/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_SECRET_KEY" \
+  -d '{
+     "messages": [{"role": "user", "content": "Say this is a test!"}],
+     "temperature": 0.7
+   }'
+```
+
+
 ### Request Fields
 
 - `messages`: An array of message objects representing the conversation

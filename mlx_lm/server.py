@@ -252,6 +252,59 @@ class APIHandler(BaseHTTPRequestHandler):
         self.system_fingerprint = system_fingerprint or get_system_fingerprint()
         super().__init__(*args, **kwargs)
 
+    def _authenticate(self) -> bool:
+        """
+        Enforce optional Authorization: Bearer <token> when an api_key is configured.
+
+        Returns True if request is authenticated or authentication is not required.
+        Otherwise, sends 401 and returns False.
+        """
+        api_key = getattr(self.model_provider.cli_args, "api_key", None)
+        if not api_key:
+            return True
+
+        auth_header = self.headers.get("Authorization")
+        if not auth_header or not auth_header.startswith("Bearer "):
+            self._set_completion_headers(401)
+            self.send_header("WWW-Authenticate", "Bearer")
+            self.end_headers()
+            self.wfile.write(
+                json.dumps(
+                    {
+                        "error": {
+                            "message": "Missing bearer token",
+                            "type": "invalid_request_error",
+                            "param": None,
+                            "code": "invalid_api_key",
+                        }
+                    }
+                ).encode()
+            )
+            self.wfile.flush()
+            return False
+
+        token = auth_header.split(" ", 1)[1].strip()
+        if token != api_key:
+            self._set_completion_headers(401)
+            self.send_header("WWW-Authenticate", "Bearer")
+            self.end_headers()
+            self.wfile.write(
+                json.dumps(
+                    {
+                        "error": {
+                            "message": "Invalid API key",
+                            "type": "invalid_request_error",
+                            "param": None,
+                            "code": "invalid_api_key",
+                        }
+                    }
+                ).encode()
+            )
+            self.wfile.flush()
+            return False
+
+        return True
+
     def _set_cors_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "*")
@@ -276,6 +329,8 @@ class APIHandler(BaseHTTPRequestHandler):
         """
         Respond to a POST request from a client.
         """
+        if not self._authenticate():
+            return
         endpoints = {
             "/v1/completions": self.handle_text_completions,
             "/v1/chat/completions": self.handle_chat_completions,
@@ -881,6 +936,8 @@ class APIHandler(BaseHTTPRequestHandler):
         """
         Respond to a GET request from a client.
         """
+        if not self._authenticate():
+            return
         if self.path.startswith("/v1/models"):
             self.handle_models_request()
         elif self.path == "/health":
@@ -1073,6 +1130,12 @@ def main():
         type=json.loads,
         help="""A JSON formatted string of arguments for the tokenizer's apply_chat_template, e.g. '{"enable_thinking":false}'""",
         default="{}",
+    )
+    parser.add_argument(
+        "--api-key",
+        type=str,
+        default=None,
+        help="Optional API key to require 'Authorization: Bearer <token>' on requests",
     )
     args = parser.parse_args()
 
